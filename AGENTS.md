@@ -39,3 +39,79 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## MoodeRemote architecture
+
+Stack: Expo SDK 58 / RN 0.88 (new architecture), React 19, expo-router (routes in `src/app/`),
+TanStack Query v5, zustand v5, zod v4, react-native-track-player 4.1.2, react-native-webview.
+TypeScript strict (`noUncheckedIndexedAccess` on).
+
+### Layers and data flow
+
+```
+src/app (routes)  →  src/components  →  src/hooks (TanStack Query)  →  src/api  →  moOde
+                        ↑                    ↓ zustand settings (expo-sqlite/kv-store)
+              src/media (notification bridge, independent of polling)
+```
+
+- `src/api/client.ts` — `createMoodeClient(baseUrl)` wraps `GET <base>/command/?cmd=...`
+  (moOde's CLI-safe REST API, no auth) with timeout, JSON parsing and `MoodeError`.
+  `src/api/moode.ts` exposes read-only calls (`getStatus`, `getCurrentSong`, `getVolumeState`)
+  and mutations (`transport`, `setVolume`, `seekTo`, `playItem`, …).
+  MPD passthrough commands return numbered maps (`{"0":"state: play",...}`); `src/api/schemas.ts`
+  parses them with zod (`.transform`) into typed objects.
+- `src/hooks/useMoode.ts` — read-only queries keyed `['moode', baseUrl, 'status'|'currentsong'|'volume']`,
+  polled at `pollIntervalMs` from settings. Mutations (`useTransport`, `useVolumeControl`, `useSeek`)
+  call the API then `invalidateQueries({ queryKey: ['moode', baseUrl] })`.
+- `src/store/settings.ts` — zustand + `persist` on `expo-sqlite/kv-store`: `baseUrl`
+  (default `http://moode.local`) and `pollIntervalMs`.
+- Tests must stay read-only: `src/api/__tests__/client.test.ts` runs against recorded fixtures
+  in `src/api/__fixtures__/`. Never point tests at a live moOde with side-effecting commands.
+
+### Media notification (Android)
+
+The app plays no audio; moOde does. To get the notification-drawer media card, lock screen and
+headset buttons, `src/media/TrackPlayerBridge.ts` feeds react-native-track-player a 1s silent
+loop (`assets/silent.wav`) at volume 0 and mirrors moOde into it: `updateTrack()` on song change,
+`setPlaying()` on play-state change. `src/media/MediaBridgeProvider.tsx` owns the bridge and maps
+remote events to moOde commands via `src/media/registry.ts` + `src/media/playbackService.ts`
+(registered in `index.ts` with `TrackPlayer.registerPlaybackService`). Remote events fire in the
+headless JS context when the app is killed and in the main context otherwise; the registry is
+module-level so both reach the mounted UI handler. `NoopBridge` is the non-Android fallback.
+
+### Config plugins and native code
+
+- `plugins/withTrackPlayerService.js` — registers RNTP's `MusicService` (foregroundServiceType
+  `mediaPlayback`) in the Android manifest; RNTP v4 ships no Expo plugin.
+- `plugins/withCleartextTraffic.js` — `usesCleartextTraffic=true` (moOde is plain HTTP on LAN).
+- Android permissions live in `app.json` (`POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`, `INTERNET`).
+- `patches/` (applied by `patch-package` on `postinstall`):
+  - `react-native-track-player+4.1.2.patch` — RN 0.88 new-arch fixes: `Unit`-returning `launch`
+    wrapper for expression-bodied `@ReactMethod`s (Job return type breaks TurboModule parsing),
+    emit via a pushed `ReactContext` instead of `getReactNativeHost()`, and a Kotlin
+    `originalItem ?: Bundle()` fix.
+  - `react-native-reanimated+4.8.0.patch` — copies `android/../Common` into the CMake binary
+    dir on Windows so object paths stay under MAX_PATH.
+
+### Native Android builds on Windows (this machine)
+
+- Gradle needs **JDK 21**: `JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-21.0.12.101-hotspot"`.
+- NDK cmake 3.22.1's `ninja.exe` is not long-path aware and fails on object paths >260 chars
+  under this deep repo path. Fix applied on this machine: the SDK's
+  `cmake/3.22.1/bin/ninja.exe` was replaced with ninja 1.12.1 (original at `ninja.exe.orig`);
+  `HKLM\...\FileSystem\LongPathsEnabled=1` is already set.
+- Build cache can restore stale `.cxx` outputs after moving the repo — use `--no-build-cache`
+  and delete `android/build`, `android/.gradle`, `node_modules/**/.cxx` when in doubt.
+
+```bash
+cd android
+JAVA_HOME="<jdk-21>" ANDROID_HOME="<sdk>" ./gradlew app:assembleDebug -x lint -x test \
+  --no-build-cache -PreactNativeArchitectures=x86_64 --console=plain
+```
+
+### Release
+
+`.github/workflows/release.yml` builds the APK with EAS on `v*.*.*` tags (or manual dispatch)
+and creates a GitHub release. Needs repo secret `EXPO_TOKEN` and a one-time
+`npx eas-cli login && npx eas-cli project:init` (commits `expo.extra.eas.projectId`).
