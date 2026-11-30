@@ -46,16 +46,15 @@ jobs:
         run: npm ci
 
       - name: Build APK with EAS
-        id: build
-        run: |
-          # --output only works for local builds; for cloud builds we get the
-          # artifact URL from --json and download it in the next step.
-          npx eas-cli build --platform android --profile release --non-interactive --wait --json > eas-build.json
-          echo "build_id=$(jq -r '.id' eas-build.json)" >> "$GITHUB_OUTPUT"
-          echo "apk_url=$(jq -r '.artifacts.buildUrl' eas-build.json)" >> "$GITHUB_OUTPUT"
+        run: npx eas-cli build --platform android --profile release --non-interactive --wait
 
       - name: Download the built APK
-        run: curl -fsSL "${{ steps.build.outputs.apk_url }}" -o "MoodeRemote-${{ github.ref_name }}.apk"
+        run: |
+          # --output only works for local builds; for cloud builds, fetch the
+          # latest finished build's artifact URL and curl it down.
+          URL=$(npx eas-cli build:list --platform android --status finished --limit 1 --json | jq -r '.[0].artifacts.buildUrl')
+          echo "Downloading $URL"
+          curl -fsSL "$URL" -o "MoodeRemote-${{ github.ref_name }}.apk"
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v7
