@@ -29,7 +29,8 @@
         "POST_NOTIFICATIONS",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-        "WAKE_LOCK"
+        "WAKE_LOCK",
+        "CHANGE_WIFI_MULTICAST_STATE"
       ]
     },
     "web": {

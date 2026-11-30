@@ -1,11 +1,21 @@
 import Constants from 'expo-constants';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { useEffect, useState } from 'react';
+
+import { router } from 'expo-router';
+
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { createMoodeClient } from '../../api/client';
+import { baseUrlError, createMoodeClient } from '../../api/client';
+
+import { discoverMoode, moodeUrlFromCandidate } from '../../api/discovery';
+
 import { getStatus } from '../../api/moode';
+
 import { useSettings } from '../../store/settings';
+
 import { colors, spacing } from '../../theme';
 
 const POLL_OPTIONS = [1000, 2000, 5000] as const;
@@ -17,19 +27,70 @@ export default function SettingsScreen() {
   const pollIntervalMs = useSettings((s) => s.pollIntervalMs);
   const setPollIntervalMs = useSettings((s) => s.setPollIntervalMs);
 
-  const [draft, setDraft] = useState(baseUrl);
+  const [draft, setDraft] = useState(baseUrl ?? '');
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<string | null>(null);
+  const [discovering, setDiscovering] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  const [resultIsError, setResultIsError] = useState(false);
+
+  const showResult = (text: string | null, isError: boolean) => {
+    setResult(text);
+    setResultIsError(isError);
+  };
+
+  const runDiscovery = async (silent: boolean) => {
+    setDiscovering(true);
+    if (!silent) showResult('Searching for moOde on the network…', false);
+    try {
+      const found = await discoverMoode(5000);
+      const url = moodeUrlFromCandidate(found);
+      if (url) {
+        setDraft(url);
+        showResult(`Found moOde at ${url} — press Save to use it.`, false);
+      } else if (!silent) {
+        showResult('No moOde found via mDNS — enter its IP address manually.', true);
+      }
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  // On first start (no address saved yet), try to discover moOde automatically.
+  useEffect(() => {
+    if (baseUrl == null && Platform.OS === 'android') {
+      // Deferred so no setState happens synchronously inside the effect.
+      const timer = setTimeout(() => void runDiscovery(true), 0);
+      return () => clearTimeout(timer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseUrl]);
+
+  const save = () => {
+    const error = baseUrlError(draft);
+    if (error) {
+      showResult(error, true);
+      return;
+    }
+    const wasConfigured = baseUrl != null;
+    setBaseUrl(draft);
+    showResult(null, false);
+    if (!wasConfigured) router.replace('/');
+  };
 
   const runTest = async () => {
+    const error = baseUrlError(draft);
+    if (error) {
+      showResult(error, true);
+      return;
+    }
     setTesting(true);
-    setTestResult(null);
+    showResult(null, false);
     try {
       // Read-only: MPD `status` via the REST API.
       const status = await getStatus(createMoodeClient(draft));
-      setTestResult(`Connected — state: ${status.state}, queue: ${status.playlistLength} item(s)`);
-    } catch (error) {
-      setTestResult(`Failed: ${error instanceof Error ? error.message : String(error)}`);
+      showResult(`Connected — state: ${status.state}, queue: ${status.playlistLength} item(s)`, false);
+    } catch (err) {
+      showResult(`Failed: ${err instanceof Error ? err.message : String(err)}`, true);
     } finally {
       setTesting(false);
     }
@@ -49,21 +110,20 @@ export default function SettingsScreen() {
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
-        placeholder="http://moode.local"
+        placeholder="http://192.168.1.50"
         placeholderTextColor={colors.textMuted}
       />
-      <Text style={styles.hint}>
-        Android often cannot resolve .local (mDNS) names — in that case use the IP address of
-        your moOde player, e.g. http://192.168.1.50
-      </Text>
       <View style={styles.row}>
-        <Pressable
-          style={[styles.button, styles.primaryButton]}
-          onPress={() => {
-            setBaseUrl(draft);
-            setTestResult(null);
-          }}
-        >
+        {Platform.OS === 'android' ? (
+          <Pressable
+            style={[styles.button, styles.secondaryButton]}
+            onPress={() => void runDiscovery(false)}
+            disabled={discovering}
+          >
+            <Text style={styles.secondaryButtonText}>{discovering ? 'Searching…' : 'Discover'}</Text>
+          </Pressable>
+        ) : null}
+        <Pressable style={[styles.button, styles.primaryButton]} onPress={save}>
           <Text style={styles.primaryButtonText}>Save</Text>
         </Pressable>
         <Pressable
@@ -76,7 +136,9 @@ export default function SettingsScreen() {
           </Text>
         </Pressable>
       </View>
-      {testResult ? <Text style={styles.testResult}>{testResult}</Text> : null}
+      {result ? (
+        <Text style={[styles.result, resultIsError && styles.resultError]}>{result}</Text>
+      ) : null}
 
       <Text style={styles.heading}>Status polling</Text>
       <View style={styles.row}>
@@ -101,7 +163,8 @@ export default function SettingsScreen() {
 
       <Text style={styles.heading}>About</Text>
       <Text style={styles.hint}>
-        MoodeRemote v{Constants.expoConfig?.version ?? '1.0.0'} — controls {baseUrl}
+        MoodeRemote v{Constants.expoConfig?.version ?? '1.0.0'} — controls{' '}
+        {baseUrl ?? 'not configured yet'}
       </Text>
     </ScrollView>
   );
@@ -173,8 +236,11 @@ const styles = StyleSheet.create({
     color: colors.accent,
     fontWeight: '600',
   },
-  testResult: {
+  result: {
     color: colors.textMuted,
     fontSize: 13,
+  },
+  resultError: {
+    color: colors.danger,
   },
 });

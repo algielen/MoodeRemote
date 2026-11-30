@@ -60,11 +60,22 @@ src/app (routes)  →  src/components  →  src/hooks (TanStack Query)  →  src
   and mutations (`transport`, `setVolume`, `seekTo`, `playItem`, …).
   MPD passthrough commands return numbered maps (`{"0":"state: play",...}`); `src/api/schemas.ts`
   parses them with zod (`.transform`) into typed objects.
-- `src/hooks/useMoode.ts` — read-only queries keyed `['moode', baseUrl, 'status'|'currentsong'|'volume']`,
-  polled at `pollIntervalMs` from settings. Mutations (`useTransport`, `useVolumeControl`, `useSeek`)
-  call the API then `invalidateQueries({ queryKey: ['moode', baseUrl] })`.
+- `src/hooks/useMoode.ts` — `useMoodeClient()` returns `null` until `baseUrl` is set; the
+  read-only queries (keyed `['moode', baseUrl, 'status'|'currentsong'|'volume']`) are
+  `enabled: client != null` and polled at `pollIntervalMs`. Mutations (`useTransport`,
+  `useVolumeControl`, `useSeek`) call the API then
+  `invalidateQueries({ queryKey: ['moode', baseUrl] })`.
 - `src/store/settings.ts` — zustand + `persist` on `expo-sqlite/kv-store`: `baseUrl`
-  (default `http://moode.local`) and `pollIntervalMs`.
+  (`null` until configured — a `FirstRunGuard` in `src/app/_layout.tsx` then redirects to
+  `/settings` on first start) and `pollIntervalMs`. `src/api/client.ts` has
+  `baseUrlError()`, which rejects `.local` (mDNS) hostnames with an explanation, shown as an
+  error in Settings.
+- `src/api/discovery.ts` + local native module `modules/mdns-discovery/` — mDNS discovery via
+  Android NSD (`_http._tcp`/`_moode._tcp`, name/host containing "moode"), used by the
+  Settings "Discover" button. Note: autolinking needs the static
+  `expo-module.config.json` (the `.js` variant is not read for discovery in SDK 58) and
+  `expo.autolinking.searchPaths: ["modules"]` in `package.json`. Requires the
+  `CHANGE_WIFI_MULTICAST_STATE` permission (app.json).
 - Tests must stay read-only: `src/api/__tests__/client.test.ts` runs against recorded fixtures
   in `src/api/__fixtures__/`. Never point tests at a live moOde with side-effecting commands.
 

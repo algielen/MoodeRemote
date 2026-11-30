@@ -5,23 +5,24 @@ import { createMoodeClient, type MoodeClient } from '../api/client';
 import * as moode from '../api/moode';
 import { useSettings } from '../store/settings';
 
-export function useMoodeClient(): MoodeClient {
+export function useMoodeClient(): MoodeClient | null {
   const baseUrl = useSettings((s) => s.baseUrl);
-  return useMemo(() => createMoodeClient(baseUrl), [baseUrl]);
+  return useMemo(() => (baseUrl ? createMoodeClient(baseUrl) : null), [baseUrl]);
 }
 
 const queryKeys = {
-  status: (baseUrl: string) => ['moode', baseUrl, 'status'] as const,
-  song: (baseUrl: string) => ['moode', baseUrl, 'currentsong'] as const,
-  volume: (baseUrl: string) => ['moode', baseUrl, 'volume'] as const,
+  status: (baseUrl: string | null) => ['moode', baseUrl ?? '', 'status'] as const,
+  song: (baseUrl: string | null) => ['moode', baseUrl ?? '', 'currentsong'] as const,
+  volume: (baseUrl: string | null) => ['moode', baseUrl ?? '', 'volume'] as const,
 };
 
 export function useMoodeStatus() {
   const client = useMoodeClient();
   const pollIntervalMs = useSettings((s) => s.pollIntervalMs);
   return useQuery({
-    queryKey: queryKeys.status(client.baseUrl),
-    queryFn: () => moode.getStatus(client),
+    queryKey: queryKeys.status(client?.baseUrl ?? null),
+    queryFn: () => moode.getStatus(client as MoodeClient),
+    enabled: client != null,
     refetchInterval: pollIntervalMs,
     networkMode: 'always',
   });
@@ -31,8 +32,9 @@ export function useCurrentSong() {
   const client = useMoodeClient();
   const pollIntervalMs = useSettings((s) => s.pollIntervalMs);
   return useQuery({
-    queryKey: queryKeys.song(client.baseUrl),
-    queryFn: () => moode.getCurrentSong(client),
+    queryKey: queryKeys.song(client?.baseUrl ?? null),
+    queryFn: () => moode.getCurrentSong(client as MoodeClient),
+    enabled: client != null,
     refetchInterval: pollIntervalMs,
     networkMode: 'always',
   });
@@ -42,8 +44,9 @@ export function useVolumeState() {
   const client = useMoodeClient();
   const pollIntervalMs = useSettings((s) => s.pollIntervalMs);
   return useQuery({
-    queryKey: queryKeys.volume(client.baseUrl),
-    queryFn: () => moode.getVolumeState(client),
+    queryKey: queryKeys.volume(client?.baseUrl ?? null),
+    queryFn: () => moode.getVolumeState(client as MoodeClient),
+    enabled: client != null,
     refetchInterval: pollIntervalMs,
     networkMode: 'always',
   });
@@ -85,14 +88,15 @@ export function useNowPlaying() {
 function useInvalidateMoode() {
   const queryClient = useQueryClient();
   const baseUrl = useSettings((s) => s.baseUrl);
-  return () => queryClient.invalidateQueries({ queryKey: ['moode', baseUrl] });
+  return () => queryClient.invalidateQueries({ queryKey: ['moode', baseUrl ?? ''] });
 }
 
 export function useTransport() {
   const client = useMoodeClient();
   const invalidate = useInvalidateMoode();
   const mutation = useMutation({
-    mutationFn: (action: moode.TransportAction) => moode.transport(client, action),
+    mutationFn: (action: moode.TransportAction) =>
+      client ? moode.transport(client, action) : Promise.resolve(null),
     onSettled: invalidate,
   });
   return {
@@ -111,15 +115,15 @@ export function useVolumeControl() {
   const client = useMoodeClient();
   const invalidate = useInvalidateMoode();
   const setVolumeMutation = useMutation({
-    mutationFn: (volume: number) => moode.setVolume(client, volume),
+    mutationFn: (volume: number) => (client ? moode.setVolume(client, volume) : Promise.resolve(null)),
     onSettled: invalidate,
   });
   const muteMutation = useMutation({
-    mutationFn: () => moode.toggleMute(client),
+    mutationFn: () => (client ? moode.toggleMute(client) : Promise.resolve(null)),
     onSettled: invalidate,
   });
   const stepMutation = useMutation({
-    mutationFn: (delta: number) => moode.stepVolume(client, delta),
+    mutationFn: (delta: number) => (client ? moode.stepVolume(client, delta) : Promise.resolve(null)),
     onSettled: invalidate,
   });
   return {
@@ -136,7 +140,7 @@ export function useSeek() {
   const invalidate = useInvalidateMoode();
   const mutation = useMutation({
     mutationFn: ({ songId, seconds }: { songId: number; seconds: number }) =>
-      moode.seekTo(client, songId, seconds),
+      client ? moode.seekTo(client, songId, seconds) : Promise.resolve(null),
     onSettled: invalidate,
   });
   return {

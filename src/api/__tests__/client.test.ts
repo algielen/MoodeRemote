@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { createMoodeClient, MoodeError, normalizeBaseUrl, type FetchLike } from '../client';
+import { baseUrlError, createMoodeClient, MoodeError, normalizeBaseUrl, type FetchLike } from '../client';
 import { currentSongSchema, statusSchema, volumeStateSchema } from '../schemas';
 
 import currentSongFixture from '../__fixtures__/currentsong.json';
@@ -18,8 +18,26 @@ describe('normalizeBaseUrl', () => {
     expect(normalizeBaseUrl('https://moode.local///')).toBe('https://moode.local');
   });
 
-  it('falls back to the default for empty input', () => {
-    expect(normalizeBaseUrl('   ')).toBe('http://moode.local');
+  it('returns an empty string for empty input (no fixed default)', () => {
+    expect(normalizeBaseUrl('   ')).toBe('');
+  });
+});
+
+describe('baseUrlError', () => {
+  it('accepts IP addresses and hostnames', () => {
+    expect(baseUrlError('http://192.168.1.215')).toBeNull();
+    expect(baseUrlError('192.168.1.215:8080')).toBeNull();
+    expect(baseUrlError('http://moode.example.com')).toBeNull();
+  });
+
+  it('rejects .local (mDNS) names with an explanation', () => {
+    expect(baseUrlError('http://moode.local')).toMatch(/\.local/);
+    expect(baseUrlError('moode.local')).toMatch(/mDNS/);
+  });
+
+  it('rejects empty and invalid input', () => {
+    expect(baseUrlError('')).not.toBeNull();
+    expect(baseUrlError('http://')).not.toBeNull();
   });
 });
 

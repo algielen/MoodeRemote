@@ -1,0 +1,7 @@
+{
+  "name": "MdnsDiscovery",
+  "platforms": ["android"],
+  "android": {
+    "modules": ["be.algielen.mooderemote.mdnsdiscovery.MdnsDiscoveryModule"]
+  }
+}

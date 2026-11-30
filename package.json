@@ -51,6 +51,9 @@
     "preset": "jest-expo"
   },
   "expo": {
+    "autolinking": {
+      "searchPaths": ["modules"]
+    },
     "doctor": {
       "reactNativeDirectoryCheck": {
         "exclude": [

@@ -23,7 +23,7 @@ export default function NowPlayingScreen() {
   const elapsed = status?.elapsed ?? 0;
   const duration = status?.duration ?? song?.duration ?? 0;
   const songId = status?.songId ?? song?.id;
-  const coverUrl = song?.file ? coverArtUrl(client, song.file, songId) : undefined;
+  const coverUrl = client && song?.file ? coverArtUrl(client, song.file, songId) : undefined;
   const subtitle = [song?.artist, song?.album].filter(Boolean).join(' — ');
   const queuePos = (song?.pos ?? status?.song ?? 0) + 1;
   const connectionState = nowPlaying.connectionState;
@@ -37,7 +37,7 @@ export default function NowPlayingScreen() {
         <Text style={styles.header}>moOde Remote</Text>
         <ConnectionStatusIcon
           state={connectionState}
-          baseUrl={client.baseUrl}
+          baseUrl={client?.baseUrl ?? ''}
           error={nowPlaying.error}
         />
       </View>

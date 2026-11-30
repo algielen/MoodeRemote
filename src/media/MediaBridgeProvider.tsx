@@ -43,7 +43,7 @@ export function MediaBridgeProvider({ children }: { children: ReactNode }) {
   const status = nowPlaying.status;
   const state: PlaybackState = status?.state ?? 'stop';
   const songId = status?.songId ?? song?.id;
-  const coverUrl = song?.file ? coverArtUrl(client, song.file, songId) : undefined;
+  const coverUrl = client && song?.file ? coverArtUrl(client, song.file, songId) : undefined;
 
   const songIdRef = useRef<number | undefined>(undefined);
   const handlerRef = useRef<MediaCommandHandler>(() => {});
@@ -89,12 +89,12 @@ export function MediaBridgeProvider({ children }: { children: ReactNode }) {
   const meta: NowPlayingMeta = useMemo(
     () => ({
       title: song?.title ?? 'moOde Remote',
-      artist: song?.artist ?? client.baseUrl,
+      artist: song?.artist ?? client?.baseUrl ?? 'moOde Remote',
       album: song?.album,
       artworkUrl: coverUrl,
       duration: status?.duration ?? song?.duration,
     }),
-    [song?.title, song?.artist, song?.album, coverUrl, status?.duration, song?.duration, client.baseUrl],
+    [song?.title, song?.artist, song?.album, coverUrl, status?.duration, song?.duration, client?.baseUrl],
   );
 
   useEffect(() => {

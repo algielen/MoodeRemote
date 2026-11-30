@@ -16,9 +16,11 @@ The app never plays audio itself: it renders moOde's state and forwards your com
   transport buttons. Also drives the lock screen, Bluetooth and headset buttons.
 - **Browse** — the full moOde web UI embedded in a WebView, for browsing the library and
   picking what to play (albums, playlists, radio stations).
-- **Settings** — moOde base URL (on Android, `.local`/mDNS often doesn't resolve; use the
-  player's IP, e.g. `http://192.168.1.50`), a read-only connection test, and the status
-  polling interval.
+- **Settings** — on first start the app opens here so you can set the moOde address. A
+  **Discover** button finds moOde on the LAN automatically via mDNS (Android NSD); otherwise
+  enter its address manually (`.local` names are rejected with an explanation, since Android
+  often cannot resolve mDNS — use the player's IP, e.g. `http://192.168.1.50`). Also includes a
+  read-only connection test and the status polling interval.
 
 ## How it works
 
@@ -57,7 +59,8 @@ adb shell settings put global debug_http_host 10.0.2.2:8081
 ```
 
 `moode.local` (mDNS) usually does not resolve inside the emulator — open the **Settings** tab
-in the app and enter moOde's LAN IP instead.
+in the app and enter moOde's LAN IP instead (mDNS discovery also won't cross the emulator's
+NAT).
 
 ### Local Android build
 
@@ -95,6 +98,7 @@ src/
   components/ CoverArt, TransportControls, VolumeControl, Slider, ConnectionBanner
   app/        expo-router routes: (tabs)/index (Now Playing), browse (WebView), settings
 plugins/      Expo config plugins: MusicService registration, cleartext HTTP for LAN
+modules/      Local Expo native module: mdns-discovery (Android NSD browse for moOde)
 patches/      patch-package patches (react-native-track-player RN 0.88 new-arch fixes,
               reanimated CMake long-path fix for Windows)
 scripts/      build utilities
