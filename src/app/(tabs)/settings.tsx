@@ -10,9 +10,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { baseUrlError, createMoodeClient } from '../../api/client';
 
-import { discoverMoode, moodeUrlFromCandidate } from '../../api/discovery';
+import {
+  DEFAULT_MOODE_HOST,
+  discoverMoode,
+  moodeUrlFromCandidate,
+  resolveHost,
+  resolveMoodeUrl,
+} from '../../api/discovery';
 
 import { getStatus } from '../../api/moode';
+
+import { useNearbyDevicesPermission } from '../../hooks/useNearbyDevicesPermission';
 
 import { useSettings } from '../../store/settings';
 
@@ -30,8 +38,11 @@ export default function SettingsScreen() {
   const [draft, setDraft] = useState(baseUrl ?? '');
   const [testing, setTesting] = useState(false);
   const [discovering, setDiscovering] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [resultIsError, setResultIsError] = useState(false);
+
+  const { check: checkNearbyDevices, request: requestNearbyDevices } = useNearbyDevicesPermission();
 
   const showResult = (text: string | null, isError: boolean) => {
     setResult(text);
@@ -42,39 +53,73 @@ export default function SettingsScreen() {
     setDiscovering(true);
     if (!silent) showResult('Searching for moOde on the network…', false);
     try {
-      const found = await discoverMoode(5000);
-      const url = moodeUrlFromCandidate(found);
+      // Android 13+ needs the NEARBY_WIFI_DEVICES runtime permission for mDNS.
+      // Only ask from a user gesture (the Discover button) — at mount time the
+      // notification permission dialog is also showing and the two can cancel
+      // each other.
+      if (!silent) await requestNearbyDevices();
+      const found = await discoverMoode(6000);
+      let url = moodeUrlFromCandidate(found);
+      if (!url) {
+        // Service browsing found nothing (some networks filter it): try moOde's
+        // default mDNS hostname directly with a raw mDNS query.
+        const ip = await resolveHost(DEFAULT_MOODE_HOST, 4000);
+        if (ip) url = `http://${ip}`;
+      }
       if (url) {
         setDraft(url);
         showResult(`Found moOde at ${url} — press Save to use it.`, false);
       } else if (!silent) {
-        showResult('No moOde found via mDNS — enter its IP address manually.', true);
+        showResult(
+          'No moOde found via mDNS — allow "nearby devices", check you are on the same network, or enter the IP address manually.',
+          true,
+        );
       }
     } finally {
       setDiscovering(false);
     }
   };
 
-  // On first start (no address saved yet), try to discover moOde automatically.
+  // On first start (no address saved yet), try to discover moOde automatically —
+  // but only if the nearby-devices permission is already granted, so we never pop
+  // a permission dialog on top of the first-run notification dialog.
   useEffect(() => {
     if (baseUrl == null && Platform.OS === 'android') {
-      // Deferred so no setState happens synchronously inside the effect.
-      const timer = setTimeout(() => void runDiscovery(true), 0);
+      const timer = setTimeout(() => {
+        void checkNearbyDevices().then((granted) => {
+          if (granted) void runDiscovery(true);
+        });
+      }, 0);
       return () => clearTimeout(timer);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl]);
 
-  const save = () => {
+  const save = async () => {
     const error = baseUrlError(draft);
     if (error) {
       showResult(error, true);
       return;
     }
-    const wasConfigured = baseUrl != null;
-    setBaseUrl(draft);
-    showResult(null, false);
-    if (!wasConfigured) router.replace('/');
+    setSaving(true);
+    try {
+      // A .local (mDNS) name is resolved to an IP now, since Android's own resolver
+      // cannot be relied on for .local — the saved URL always uses the IP.
+      const resolved = await resolveMoodeUrl(draft);
+      if (!resolved) {
+        showResult(
+          `Could not resolve "${draft}" via mDNS — allow "nearby devices", check you are on the same network, or enter the IP address of your moOde player.`,
+          true,
+        );
+        return;
+      }
+      const wasConfigured = baseUrl != null;
+      setBaseUrl(resolved);
+      showResult(resolved === draft.trim() ? null : `Resolved to ${resolved} — saved.`, false);
+      if (!wasConfigured) router.replace('/');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const runTest = async () => {
@@ -86,8 +131,13 @@ export default function SettingsScreen() {
     setTesting(true);
     showResult(null, false);
     try {
+      const target = await resolveMoodeUrl(draft);
+      if (!target) {
+        showResult(`Could not resolve "${draft}" via mDNS — enter the IP address instead.`, true);
+        return;
+      }
       // Read-only: MPD `status` via the REST API.
-      const status = await getStatus(createMoodeClient(draft));
+      const status = await getStatus(createMoodeClient(target));
       showResult(`Connected — state: ${status.state}, queue: ${status.playlistLength} item(s)`, false);
     } catch (err) {
       showResult(`Failed: ${err instanceof Error ? err.message : String(err)}`, true);
@@ -123,8 +173,12 @@ export default function SettingsScreen() {
             <Text style={styles.secondaryButtonText}>{discovering ? 'Searching…' : 'Discover'}</Text>
           </Pressable>
         ) : null}
-        <Pressable style={[styles.button, styles.primaryButton]} onPress={save}>
-          <Text style={styles.primaryButtonText}>Save</Text>
+        <Pressable
+          style={[styles.button, styles.primaryButton]}
+          onPress={() => void save()}
+          disabled={saving}
+        >
+          <Text style={styles.primaryButtonText}>{saving ? 'Saving…' : 'Save'}</Text>
         </Pressable>
         <Pressable
           style={[styles.button, styles.secondaryButton]}

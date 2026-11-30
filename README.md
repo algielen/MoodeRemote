@@ -17,10 +17,12 @@ The app never plays audio itself: it renders moOde's state and forwards your com
 - **Browse** — the full moOde web UI embedded in a WebView, for browsing the library and
   picking what to play (albums, playlists, radio stations).
 - **Settings** — on first start the app opens here so you can set the moOde address. A
-  **Discover** button finds moOde on the LAN automatically via mDNS (Android NSD); otherwise
-  enter its address manually (`.local` names are rejected with an explanation, since Android
-  often cannot resolve mDNS — use the player's IP, e.g. `http://192.168.1.50`). Also includes a
-  read-only connection test and the status polling interval.
+  **Discover** button finds moOde on the LAN automatically via mDNS (Android NSD, with a
+  fallback that queries `moode.local` directly); otherwise enter its address manually.
+  `.local` names work too: they are resolved to an IP via mDNS when you save (Android's own
+  resolver can't be relied on for `.local`), so `http://moode.local` is stored as e.g.
+  `http://192.168.1.215`. Discovery needs the *nearby devices* permission on Android 13+.
+  Also includes a read-only connection test and the status polling interval.
 
 ## How it works
 

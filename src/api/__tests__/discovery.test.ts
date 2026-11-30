@@ -1,6 +1,20 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { moodeUrlFromCandidate } from '../discovery';
+import { moodeUrlFromCandidate, resolveMoodeUrl } from '../discovery';
+
+describe('resolveMoodeUrl', () => {
+  it('passes through non-.local URLs normalized', async () => {
+    await expect(resolveMoodeUrl('192.168.1.215')).resolves.toBe('http://192.168.1.215');
+    await expect(resolveMoodeUrl('http://192.168.1.215:8080/')).resolves.toBe(
+      'http://192.168.1.215:8080',
+    );
+  });
+
+  it('returns null for .local names when the native module is unavailable (non-Android)', async () => {
+    // In jest, Platform.OS is not android, so resolveHost resolves to null.
+    await expect(resolveMoodeUrl('http://moode.local')).resolves.toBeNull();
+  });
+});
 
 describe('moodeUrlFromCandidate', () => {
   it('returns null when nothing was discovered', () => {

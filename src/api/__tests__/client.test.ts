@@ -30,9 +30,9 @@ describe('baseUrlError', () => {
     expect(baseUrlError('http://moode.example.com')).toBeNull();
   });
 
-  it('rejects .local (mDNS) names with an explanation', () => {
-    expect(baseUrlError('http://moode.local')).toMatch(/\.local/);
-    expect(baseUrlError('moode.local')).toMatch(/mDNS/);
+  it('accepts .local (mDNS) names — Settings resolves them to an IP before saving', () => {
+    expect(baseUrlError('http://moode.local')).toBeNull();
+    expect(baseUrlError('moode.local')).toBeNull();
   });
 
   it('rejects empty and invalid input', () => {

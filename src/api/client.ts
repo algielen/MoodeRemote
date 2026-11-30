@@ -25,20 +25,17 @@ export function normalizeBaseUrl(input: string): string {
 
 /**
  * Returns a user-facing error if the entered base URL cannot work, else null.
- * Android's resolver usually cannot handle `.local` (mDNS) names, so those are
- * rejected up front with an explanation instead of failing at request time.
+ * `.local` (mDNS) names are accepted here; the Settings screen resolves them to an
+ * IP via the native mDNS module before saving (Android's own resolver cannot be
+ * relied on for `.local`), and shows an error if that resolution fails.
  */
 export function baseUrlError(raw: string): string | null {
   const normalized = normalizeBaseUrl(raw);
   if (normalized === '') return 'Enter the address of your moOde player, e.g. http://192.168.1.50';
-  let url: URL;
   try {
-    url = new URL(normalized);
+    new URL(normalized);
   } catch {
     return 'Enter a valid address, e.g. http://192.168.1.50';
-  }
-  if (url.hostname.endsWith('.local')) {
-    return 'Android often cannot resolve .local (mDNS) names — use the IP address of your moOde player';
   }
   return null;
 }

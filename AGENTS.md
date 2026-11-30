@@ -68,14 +68,25 @@ src/app (routes)  →  src/components  →  src/hooks (TanStack Query)  →  src
 - `src/store/settings.ts` — zustand + `persist` on `expo-sqlite/kv-store`: `baseUrl`
   (`null` until configured — a `FirstRunGuard` in `src/app/_layout.tsx` then redirects to
   `/settings` on first start) and `pollIntervalMs`. `src/api/client.ts` has
-  `baseUrlError()`, which rejects `.local` (mDNS) hostnames with an explanation, shown as an
-  error in Settings.
+  `baseUrlError()`, which only checks that the URL parses; `.local` (mDNS) hostnames are
+  allowed there and resolved to an IP by Settings before saving.
 - `src/api/discovery.ts` + local native module `modules/mdns-discovery/` — mDNS discovery via
-  Android NSD (`_http._tcp`/`_moode._tcp`, name/host containing "moode"), used by the
-  Settings "Discover" button. Note: autolinking needs the static
-  `expo-module.config.json` (the `.js` variant is not read for discovery in SDK 58) and
-  `expo.autolinking.searchPaths: ["modules"]` in `package.json`. Requires the
-  `CHANGE_WIFI_MULTICAST_STATE` permission (app.json).
+  Android NSD (`_http._tcp`/`_moode._tcp`, one listener per service type — NsdManager rejects
+  a reused listener — name/host containing "moode"), with a fallback that sends a raw mDNS A
+  query for `moode.local`. `resolveHost()` in the same module resolves any `.local` name with
+  a raw mDNS A query (multicast socket + QU bit; the same mechanism browsers use, since
+  Android's `InetAddress` cannot be relied on for `.local`); Settings rewrites a `.local` base
+  URL to the resolved IP at save time (`resolveMoodeUrl()`). Note: autolinking needs the
+  static `expo-module.config.json` (the `.js` variant is not read for discovery in SDK 58)
+  and `expo.autolinking.searchPaths: ["modules"]` in `package.json`. Requires
+  `CHANGE_WIFI_MULTICAST_STATE` (manifest, install-time) plus the `NEARBY_WIFI_DEVICES`
+  runtime permission on Android 13+ — requested from a user gesture via
+  `useNearbyDevicesPermission()` (requesting at mount races with the notification permission
+  dialog and the callback can be lost, leaving the promise pending). Both must be in
+  `app.json` AND the generated `android/app/src/main/AndroidManifest.xml` — the manifest is
+  only synced by `expo prebuild`, so after editing `app.json` either re-run prebuild or patch
+  the manifest by hand before building. Native logs use the tag `MoodeMdns` (the system's own
+  NSD logs use `MdnsDiscovery`).
 - Tests must stay read-only: `src/api/__tests__/client.test.ts` runs against recorded fixtures
   in `src/api/__fixtures__/`. Never point tests at a live moOde with side-effecting commands.
 
