@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "MoodeRemote",
-    "slug": "MoodeRemote",
+    "slug": "moode-remote",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -43,6 +43,17 @@
       "./plugins/withTrackPlayerService.js",
       "./plugins/withCleartextTraffic.js",
       "expo-font"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "8be8803f-7981-46e6-93cf-91bd4b694a1d"
+      }
+    },
+    "owner": "algielens-team"
   }
 }
