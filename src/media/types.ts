@@ -1,4 +1,6 @@
 export interface NowPlayingMeta {
+  /** Stable identity of the current song (id or file), used to detect track changes. */
+  id?: string;
   title: string;
   artist?: string;
   album?: string;
@@ -21,4 +23,10 @@ export interface MediaBridge {
   setHandler(handler: MediaCommandHandler | null): void;
   updateTrack(meta: NowPlayingMeta): Promise<void>;
   setPlaying(playing: boolean): Promise<void>;
+  /**
+   * Sets the position shown in the media notification's seek bar, in seconds.
+   * The app never plays audio itself, so this is the only source of truth for
+   * the knob — it must be fed from moOde's polled `elapsed`.
+   */
+  setPosition(positionSeconds: number): Promise<void>;
 }

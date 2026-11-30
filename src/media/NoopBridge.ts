@@ -18,4 +18,8 @@ export class NoopBridge implements MediaBridge {
   async setPlaying(): Promise<void> {
     // No-op.
   }
+
+  async setPosition(): Promise<void> {
+    // No-op.
+  }
 }

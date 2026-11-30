@@ -6,7 +6,7 @@ import TrackPlayer, {
   type AddTrack,
 } from 'react-native-track-player';
 
-import silentTrack from '../../assets/silent.wav';
+import silentTrack from '../../assets/silent-2h.mp3';
 import { setMediaCommandHandler } from './registry';
 import type { MediaBridge, MediaCommandHandler, NowPlayingMeta } from './types';
 
@@ -14,12 +14,20 @@ const TRACK_ID = 'moode-now-playing';
 
 /**
  * Android media bridge backed by react-native-track-player. The app never plays
- * audio itself (moOde does, on its own hardware), so the player is fed a 1s
- * silent loop at volume 0 purely to drive the media notification, lock screen
+ * audio itself (moOde does, on its own hardware), so the player is fed a 2-hour
+ * silent MP3 at volume 0 purely to drive the media notification, lock screen
  * and headset/Bluetooth buttons, and to mirror moOde's play state.
+ *
+ * RNTP v4 has no API to set the reported position directly — the notification's
+ * seek knob reads the underlying player's position. So the silent asset is long
+ * (2 h, far beyond any song) and `setPosition()` drives the knob with
+ * `TrackPlayer.seekTo()`: while playing, Android interpolates the knob forward
+ * at 1x between our updates, which matches moOde's real playback.
  */
 export class TrackPlayerBridge implements MediaBridge {
   private ready = false;
+  private trackKey: string | null = null;
+  private lastPosition = 0;
 
   async setup(): Promise<void> {
     if (this.ready) return;
@@ -56,19 +64,38 @@ export class TrackPlayerBridge implements MediaBridge {
 
   async updateTrack(meta: NowPlayingMeta): Promise<void> {
     if (!this.ready) return;
-    await TrackPlayer.reset();
-    const track = {
-      id: TRACK_ID,
-      // Metro asset reference (a number at runtime), resolved by the library.
-      url: silentTrack as unknown as string,
-      title: meta.title,
-      artist: meta.artist ?? '',
-      album: meta.album ?? '',
-      artwork: meta.artworkUrl,
-      duration: meta.duration !== undefined && meta.duration > 0 ? meta.duration : undefined,
-      isLiveStream: meta.duration === undefined,
-    } satisfies AddTrack;
-    await TrackPlayer.add(track);
+    const key = meta.id ?? `${meta.title}|${meta.artist ?? ''}`;
+    const duration = meta.duration !== undefined && meta.duration > 0 ? meta.duration : undefined;
+    if (key !== this.trackKey) {
+      // New song: rebuild the queue. reset() zeroes the player position, so
+      // re-apply the last known position right after adding.
+      this.trackKey = key;
+      await TrackPlayer.reset();
+      const track = {
+        id: TRACK_ID,
+        // Metro asset reference (a number at runtime), resolved by the library.
+        url: silentTrack as unknown as string,
+        title: meta.title,
+        artist: meta.artist ?? '',
+        album: meta.album ?? '',
+        artwork: meta.artworkUrl,
+        duration,
+        isLiveStream: duration === undefined,
+      } satisfies AddTrack;
+      await TrackPlayer.add(track);
+      await TrackPlayer.seekTo(this.lastPosition);
+    } else {
+      // Same song, only metadata changed (e.g. artwork finished loading):
+      // patch the existing track instead of resetting, which would jump the
+      // notification knob back to 0.
+      await TrackPlayer.updateMetadataForTrack(0, {
+        title: meta.title,
+        artist: meta.artist ?? '',
+        album: meta.album ?? '',
+        artwork: meta.artworkUrl,
+        duration,
+      });
+    }
   }
 
   async setPlaying(playing: boolean): Promise<void> {
@@ -79,5 +106,12 @@ export class TrackPlayerBridge implements MediaBridge {
     } else if (!playing && playback.state === State.Playing) {
       await TrackPlayer.pause();
     }
+  }
+
+  async setPosition(positionSeconds: number): Promise<void> {
+    if (!this.ready) return;
+    const position = Math.max(0, positionSeconds);
+    this.lastPosition = position;
+    await TrackPlayer.seekTo(position);
   }
 }

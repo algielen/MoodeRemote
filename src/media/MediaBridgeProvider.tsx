@@ -5,6 +5,8 @@ import { coverArtUrl } from '../api/moode';
 import type { PlaybackState } from '../api/schemas';
 import { useMoodeClient, useNowPlaying, useSeek, useTransport } from '../hooks/useMoode';
 import { NoopBridge } from './NoopBridge';
+
+import { computePositionSeconds } from './position';
 import { TrackPlayerBridge } from './TrackPlayerBridge';
 import type { MediaBridge, MediaCommandHandler, NowPlayingMeta } from './types';
 
@@ -88,25 +90,52 @@ export function MediaBridgeProvider({ children }: { children: ReactNode }) {
 
   const meta: NowPlayingMeta = useMemo(
     () => ({
+      id: songId != null ? `id:${songId}` : song?.file,
       title: song?.title ?? 'moOde Remote',
       artist: song?.artist ?? client?.baseUrl ?? 'moOde Remote',
       album: song?.album,
       artworkUrl: coverUrl,
       duration: status?.duration ?? song?.duration,
     }),
-    [song?.title, song?.artist, song?.album, coverUrl, status?.duration, song?.duration, client?.baseUrl],
+    [songId, song?.file, song?.title, song?.artist, song?.album, coverUrl, status?.duration, song?.duration, client?.baseUrl],
   );
 
   useEffect(() => {
     if (!ready) return;
     bridge.updateTrack(meta).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, bridge, meta.title, meta.artist, meta.album, meta.artworkUrl, meta.duration]);
+  }, [ready, bridge, meta.id, meta.title, meta.artist, meta.album, meta.artworkUrl, meta.duration]);
 
   useEffect(() => {
     if (!ready) return;
     bridge.setPlaying(state === 'play').catch(() => {});
   }, [ready, bridge, state]);
+
+  // Feed moOde's elapsed position into the media session ~2x per second so the
+  // notification's seek knob tracks the song (interpolated between polls).
+  // The bridge owns the knob; nothing else may move it.
+  const latest = useRef({ status, state, song, statusUpdatedAt: nowPlaying.statusUpdatedAt });
+  useEffect(() => {
+    latest.current = { status, state, song, statusUpdatedAt: nowPlaying.statusUpdatedAt };
+  });
+
+  useEffect(() => {
+    if (!ready) return;
+    const push = () => {
+      const { status: st, state: playbackState, song: currentSong, statusUpdatedAt } = latest.current;
+      const position = computePositionSeconds({
+        elapsed: st?.elapsed,
+        duration: st?.duration ?? currentSong?.duration,
+        dataUpdatedAt: statusUpdatedAt,
+        now: Date.now(),
+        playing: playbackState === 'play',
+      });
+      if (position != null) bridge.setPosition(position).catch(() => {});
+    };
+    push();
+    const timer = setInterval(push, 500);
+    return () => clearInterval(timer);
+  }, [ready, bridge]);
 
   return <>{children}</>;
 }

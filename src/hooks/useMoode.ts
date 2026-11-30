@@ -73,6 +73,8 @@ export function useNowPlaying() {
     status: status.data,
     song: song.data,
     volume: volume.data,
+    /** Timestamp (ms) of the last successful status poll — for position interpolation. */
+    statusUpdatedAt: status.dataUpdatedAt,
     isLoading: status.isLoading && song.isLoading && volume.isLoading,
     isError: status.isError || song.isError || volume.isError,
     connectionState,

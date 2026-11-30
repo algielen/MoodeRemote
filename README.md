@@ -32,10 +32,13 @@ validates with zod. Transport commands (`play`, `pause`, `next`, `previous`, `st
 `set_volume …`, `seekid …`, `play_item …`) are fire-and-forget mutations that invalidate the
 polled queries.
 
-For the notification, the app feeds react-native-track-player a 1-second silent loop
-(`assets/silent.wav`) at volume 0, purely to keep an Android media session alive, and mirrors
-moOde's play state and current track into it. Notification button presses arrive as media
-session events, are forwarded to the app, and translated into moOde transport commands.
+For the notification, the app feeds react-native-track-player a 2-hour silent MP3
+(`assets/silent-2h.mp3`) at volume 0, purely to keep an Android media session alive, and mirrors
+moOde's play state, current track and position into it. The seek knob in the notification reads
+the player position, so `MediaBridgeProvider` pushes moOde's polled `elapsed` (interpolated
+between polls) via `seekTo()` twice a second — the asset is long so seeks never clamp.
+Notification button presses arrive as media session events, are forwarded to the app, and
+translated into moOde transport commands (notification seeks included).
 
 ## Development
 
