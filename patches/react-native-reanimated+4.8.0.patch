@@ -1,0 +1,22 @@
+--- a/node_modules/react-native-reanimated/android/CMakeLists.txt
++++ b/node_modules/react-native-reanimated/android/CMakeLists.txt
+@@ -33,8 +33,17 @@
+ 
+ set(BUILD_DIR "${CMAKE_SOURCE_DIR}/build")
+ set(ANDROID_CPP_DIR "${CMAKE_SOURCE_DIR}/src/main/cpp")
+-set(COMMON_CPP_DIR "${CMAKE_SOURCE_DIR}/../Common/cpp")
+-set(NATIVEVIEW_DIR "${CMAKE_SOURCE_DIR}/../Common/NativeView")
++if(CMAKE_HOST_WIN32)
++  # Windows MAX_PATH (260) workaround: copy Common into the build dir so ninja's
++  # object dir names stay short. Without this, deep repos fail with
++  # "ninja: error: mkdir(...): No such file or directory".
++  file(COPY "${CMAKE_SOURCE_DIR}/../Common" DESTINATION "${CMAKE_BINARY_DIR}/win-common")
++  set(COMMON_CPP_DIR "${CMAKE_BINARY_DIR}/win-common/Common/cpp")
++  set(NATIVEVIEW_DIR "${CMAKE_BINARY_DIR}/win-common/Common/NativeView")
++else()
++  set(COMMON_CPP_DIR "${CMAKE_SOURCE_DIR}/../Common/cpp")
++  set(NATIVEVIEW_DIR "${CMAKE_SOURCE_DIR}/../Common/NativeView")
++endif()
+ set(PACKAGE_ROOT_DIR "${CMAKE_SOURCE_DIR}/..")
+ set(CODEGEN_OUTPUT_DIR "${BUILD_DIR}/generated/source/codegen/jni")
+ 
