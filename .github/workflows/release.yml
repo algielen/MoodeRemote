@@ -1,0 +1,64 @@
+name: Release Android APK
+
+# Builds a signed-able Android APK with EAS Build and attaches it to a GitHub
+# release. Triggers on version tags (v1.2.3) or manually from the Actions tab.
+#
+# Required setup on the GitHub repo:
+#   1. Secrets -> Actions -> New repository secret: EXPO_TOKEN
+#      (create it at https://expo.dev/settings/access-tokens after `npx eas-cli login`)
+#   2. Link the EAS project once locally: `npx eas-cli login && npx eas-cli project:init`
+#      (writes expo.extra.eas.projectId into app.json -- commit that change)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build Android APK (EAS)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Setup Expo / EAS CLI
+        uses: expo/expo-github-action@v9
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build APK with EAS
+        run: npx eas-cli build --platform android --profile release --non-interactive --wait --output ./MoodeRemote-${{ github.ref_name }}.apk
+
+      - name: Upload APK as workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: MoodeRemote-android-apk
+          path: ./MoodeRemote-*.apk
+          retention-days: 30
+
+      - name: Attach APK to GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ./MoodeRemote-*.apk
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
