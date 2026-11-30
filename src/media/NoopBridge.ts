@@ -22,4 +22,8 @@ export class NoopBridge implements MediaBridge {
   async setPosition(): Promise<void> {
     // No-op.
   }
+
+  async getPosition(): Promise<number | null> {
+    return null;
+  }
 }

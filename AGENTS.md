@@ -96,13 +96,20 @@ The app plays no audio; moOde does. To get the notification-drawer media card, l
 headset buttons, `src/media/TrackPlayerBridge.ts` feeds react-native-track-player a 2h silent
 MP3 (`assets/silent-2h.mp3`) at volume 0 and mirrors moOde into it: `updateTrack()` on song
 change (keyed by `meta.id`; same-song metadata tweaks use `updateMetadataForTrack` so the knob
-doesn't reset), `setPlaying()` on play-state change, and `setPosition()` ~2x/s from
+doesn't reset), `setPlaying()` on play-state change, and `setPosition()` from
 `MediaBridgeProvider`. RNTP v4 has no API to set the reported position — the notification seek
 knob reads the underlying player's position — so `setPosition()` drives it with
 `TrackPlayer.seekTo()` and the silent asset is 2 h long so seeks never clamp to the asset
 duration (with the old 1 s loop the knob swept/wrapped erratically). Position is computed by
 `src/media/position.ts` (`elapsed` + interpolation from the status poll's `dataUpdatedAt` while
-playing, clamped to duration). `src/media/MediaBridgeProvider.tsx` owns the bridge and maps
+playing, clamped to duration). The provider checks the session position every 500 ms and only
+see seeks when it has drifted > 1.5 s while playing (> 0.5 s paused) — seeking on every tick
+makes ExoPlayer rebuffer and the notification play/pause button flashes. The seek bar's *total*
+comes from the media session metadata duration, which kotlinaudio takes from the player (the 2 h
+asset) unless overridden — the RNTP patch adds `setNowPlayingDuration()` (MusicModule/MusicService)
+which sets the override item's duration and invalidates the session metadata; the bridge calls
+it from `updateTrack()` when the song duration is known. `src/media/MediaBridgeProvider.tsx`
+owns the bridge and maps
 remote events to moOde commands via `src/media/registry.ts` + `src/media/playbackService.ts`
 (registered in `index.ts` with `TrackPlayer.registerPlaybackService`). Remote events fire in the
 headless JS context when the app is killed and in the main context otherwise; the registry is

@@ -29,4 +29,6 @@ export interface MediaBridge {
    * the knob — it must be fed from moOde's polled `elapsed`.
    */
   setPosition(positionSeconds: number): Promise<void>;
+  /** Current position of the media session's player, in seconds (null if unknown). */
+  getPosition(): Promise<number | null>;
 }

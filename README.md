@@ -132,7 +132,8 @@ src/
   app/        expo-router routes: (tabs)/index (Now Playing), browse (WebView), settings
 plugins/      Expo config plugins: MusicService registration, cleartext HTTP for LAN
 modules/      Local Expo native module: mdns-discovery (Android NSD browse for moOde)
-patches/      patch-package patches (react-native-track-player RN 0.88 new-arch fixes,
+patches/      patch-package patches (react-native-track-player RN 0.88 new-arch fixes and
+              setNowPlayingDuration for the session seek-bar total,
               reanimated CMake long-path fix for Windows)
 scripts/      build utilities
 .github/workflows/release.yml   EAS release workflow (APK on version tags)

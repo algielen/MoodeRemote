@@ -1,3 +1,5 @@
+import { NativeModules } from 'react-native';
+
 import TrackPlayer, {
   AppKilledPlaybackBehavior,
   Capability,
@@ -11,6 +13,13 @@ import { setMediaCommandHandler } from './registry';
 import type { MediaBridge, MediaCommandHandler, NowPlayingMeta } from './types';
 
 const TRACK_ID = 'moode-now-playing';
+
+// Patched into RNTP's native module (see patches/react-native-track-player):
+// reports the song duration to the media session so the notification seek
+// bar's total is the song length, not the silent asset's length.
+const TrackPlayerModule = NativeModules.TrackPlayerModule as
+  | { setNowPlayingDuration?: (seconds: number) => Promise<unknown> }
+  | undefined;
 
 /**
  * Android media bridge backed by react-native-track-player. The app never plays
@@ -84,6 +93,7 @@ export class TrackPlayerBridge implements MediaBridge {
       } satisfies AddTrack;
       await TrackPlayer.add(track);
       await TrackPlayer.seekTo(this.lastPosition);
+      if (duration !== undefined) await this.setSessionDuration(duration);
     } else {
       // Same song, only metadata changed (e.g. artwork finished loading):
       // patch the existing track instead of resetting, which would jump the
@@ -95,6 +105,16 @@ export class TrackPlayerBridge implements MediaBridge {
         artwork: meta.artworkUrl,
         duration,
       });
+      if (duration !== undefined) await this.setSessionDuration(duration);
+    }
+  }
+
+  private async setSessionDuration(durationSeconds: number): Promise<void> {
+    try {
+      await TrackPlayerModule?.setNowPlayingDuration?.(durationSeconds);
+    } catch {
+      // Native build without the patched method: the seek bar total falls
+      // back to the placeholder asset length; position still syncs.
     }
   }
 
@@ -113,5 +133,15 @@ export class TrackPlayerBridge implements MediaBridge {
     const position = Math.max(0, positionSeconds);
     this.lastPosition = position;
     await TrackPlayer.seekTo(position);
+  }
+
+  async getPosition(): Promise<number | null> {
+    if (!this.ready) return null;
+    try {
+      const progress = await TrackPlayer.getProgress();
+      return progress.position;
+    } catch {
+      return null;
+    }
   }
 }

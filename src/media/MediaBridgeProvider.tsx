@@ -111,9 +111,11 @@ export function MediaBridgeProvider({ children }: { children: ReactNode }) {
     bridge.setPlaying(state === 'play').catch(() => {});
   }, [ready, bridge, state]);
 
-  // Feed moOde's elapsed position into the media session ~2x per second so the
-  // notification's seek knob tracks the song (interpolated between polls).
-  // The bridge owns the knob; nothing else may move it.
+  // Feed moOde's elapsed position into the media session so the notification's
+  // seek knob tracks the song. While playing, Android advances the knob at 1x
+  // by itself (speed=1 interpolation), so we only seek when the knob has
+  // drifted — seeking on every tick makes ExoPlayer rebuffer and the
+  // play/pause button flash.
   const latest = useRef({ status, state, song, statusUpdatedAt: nowPlaying.statusUpdatedAt });
   useEffect(() => {
     latest.current = { status, state, song, statusUpdatedAt: nowPlaying.statusUpdatedAt };
@@ -130,7 +132,17 @@ export function MediaBridgeProvider({ children }: { children: ReactNode }) {
         now: Date.now(),
         playing: playbackState === 'play',
       });
-      if (position != null) bridge.setPosition(position).catch(() => {});
+      if (position == null) return;
+      void bridge
+        .getPosition()
+        .then((current) => {
+          const threshold = playbackState === 'play' ? 1.5 : 0.5;
+          if (current == null || Math.abs(current - position) > threshold) {
+            return bridge.setPosition(position);
+          }
+          return null;
+        })
+        .catch(() => {});
     };
     push();
     const timer = setInterval(push, 500);
