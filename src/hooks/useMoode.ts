@@ -49,17 +49,30 @@ export function useVolumeState() {
   });
 }
 
-/** Combined read-only view of the player, polled while the app is open. */
+export type ConnectionState = 'loading' | 'online' | 'offline';
+
+/**
+ * Combined read-only view of the player, polled while the app is open.
+ *
+ * `connectionState` is derived from the last settled outcome (timestamps), not
+ * from `isError`/`isLoading`: on every poll cycle a failing query briefly flips
+ * back to pending, which would make a status icon blink once per second.
+ */
 export function useNowPlaying() {
   const status = useMoodeStatus();
   const song = useCurrentSong();
   const volume = useVolumeState();
+  const lastSuccess = Math.max(status.dataUpdatedAt, song.dataUpdatedAt, volume.dataUpdatedAt);
+  const lastError = Math.max(status.errorUpdatedAt, song.errorUpdatedAt, volume.errorUpdatedAt);
+  const connectionState: ConnectionState =
+    lastSuccess === 0 && lastError === 0 ? 'loading' : lastError >= lastSuccess ? 'offline' : 'online';
   return {
     status: status.data,
     song: song.data,
     volume: volume.data,
     isLoading: status.isLoading && song.isLoading && volume.isLoading,
     isError: status.isError || song.isError || volume.isError,
+    connectionState,
     error: status.error ?? song.error ?? volume.error,
     refetch: () => {
       void status.refetch();

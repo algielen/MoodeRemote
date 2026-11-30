@@ -2,7 +2,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { coverArtUrl } from '../../api/moode';
-import { ConnectionBanner } from '../../components/ConnectionBanner';
+import { ConnectionStatusIcon } from '../../components/ConnectionStatusIcon';
 import { CoverArt } from '../../components/CoverArt';
 import { Slider } from '../../components/Slider';
 import { TransportControls } from '../../components/TransportControls';
@@ -26,14 +26,21 @@ export default function NowPlayingScreen() {
   const coverUrl = song?.file ? coverArtUrl(client, song.file, songId) : undefined;
   const subtitle = [song?.artist, song?.album].filter(Boolean).join(' — ');
   const queuePos = (song?.pos ?? status?.song ?? 0) + 1;
+  const connectionState = nowPlaying.connectionState;
 
   return (
     <ScrollView
       style={[styles.screen, { paddingTop: insets.top + spacing.sm }]}
       contentContainerStyle={styles.content}
     >
-      <Text style={styles.header}>moOde Remote</Text>
-      <ConnectionBanner error={nowPlaying.error} baseUrl={client.baseUrl} />
+      <View style={styles.headerRow}>
+        <Text style={styles.header}>moOde Remote</Text>
+        <ConnectionStatusIcon
+          state={connectionState}
+          baseUrl={client.baseUrl}
+          error={nowPlaying.error}
+        />
+      </View>
 
       <CoverArt url={coverUrl} title={song?.title} />
 
@@ -93,6 +100,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xl,
     gap: spacing.md,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   header: {
     color: colors.textMuted,

@@ -7,6 +7,7 @@ export const colors = {
   textMuted: '#9aa3b2',
   accent: '#4f8cff',
   accentContrast: '#ffffff',
+  success: '#3fb950',
   danger: '#e5484d',
 } as const;
 
