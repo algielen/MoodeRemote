@@ -1,0 +1,9 @@
+diff --git a/node_modules/expo-modules-core/expo-module-gradle-plugin/build.gradle.kts b/node_modules/expo-modules-core/expo-module-gradle-plugin/build.gradle.kts
+--- a/node_modules/expo-modules-core/expo-module-gradle-plugin/build.gradle.kts
++++ b/node_modules/expo-modules-core/expo-module-gradle-plugin/build.gradle.kts
+@@ -5,4 +5,4 @@
+ plugins {
+-  kotlin("jvm") version "2.2.21"
++  kotlin("jvm") version "2.4.20"
+   id("java-gradle-plugin")
+ }

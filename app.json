@@ -42,6 +42,7 @@
       "expo-sqlite",
       "./plugins/withTrackPlayerService.js",
       "./plugins/withCleartextTraffic.js",
+      "./plugins/withGradleWrapper.js",
       "expo-font"
     ],
     "extra": {

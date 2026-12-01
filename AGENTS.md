@@ -130,19 +130,22 @@ module-level so both reach the mounted UI handler. `NoopBridge` is the non-Andro
   - `react-native-reanimated+4.8.0.patch` — copies `android/../Common` into the CMake binary
     dir on Windows so object paths stay under MAX_PATH.
 
-### Native Android builds on Windows (this machine)
+### Native Android builds
 
-- Gradle needs **JDK 21**: `JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-21.0.12.101-hotspot"`.
-- NDK cmake 3.22.1's `ninja.exe` is not long-path aware and fails on object paths >260 chars
-  under this deep repo path. Fix applied on this machine: the SDK's
-  `cmake/3.22.1/bin/ninja.exe` was replaced with ninja 1.12.1 (original at `ninja.exe.orig`);
-  `HKLM\...\FileSystem\LongPathsEnabled=1` is already set.
-- Build cache can restore stale `.cxx` outputs after moving the repo — use `--no-build-cache`
-  and delete `android/build`, `android/.gradle`, `node_modules/**/.cxx` when in doubt.
+- The Gradle wrapper is pinned to **9.9.3** by `plugins/withGradleWrapper.js`, which rewrites
+  `android/gradle/wrapper/gradle-wrapper.properties` on every `expo prebuild` (the SDK 58 template ships 9.4.1).
+  Gradle >= 9.8.0 is required to run on JDK 27, so this is the newest line that supports current JDKs.
+- Kotlin is pinned to **2.4.20** (also written by that plugin as `android.kotlinVersion` in
+  `android/gradle.properties`) plus patch-package patches (`@react-native+gradle-plugin`,
+  `expo-modules-autolinking`, `expo-modules-core`): RN 0.88 / Expo 58 ship KGP 2.2.x in their Gradle plugins,
+  which cannot compile against Gradle >= 9.7 (embedded Kotlin 2.4 metadata), and expo's pika-compiler tops
+  out at `1.1.0-2.4.20`.
+- If native outputs look stale, rebuild with `--no-build-cache` and delete `android/build`,
+  `android/.gradle`, `node_modules/**/.cxx`.
 
 ```bash
 cd android
-JAVA_HOME="<jdk-21>" ANDROID_HOME="<sdk>" ./gradlew app:assembleDebug -x lint -x test \
+JAVA_HOME="<jdk>" ANDROID_HOME="<sdk>" ./gradlew app:assembleDebug -x lint -x test \
   --no-build-cache -PreactNativeArchitectures=x86_64 --console=plain
 ```
 
