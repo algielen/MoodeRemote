@@ -128,6 +128,21 @@ export class TrackPlayerBridge implements MediaBridge {
     }
   }
 
+  async stop(): Promise<void> {
+    if (!this.ready) return;
+    this.trackKey = null;
+    this.lastPosition = 0;
+    try {
+      // stop() removes the notification; reset() also clears the queue so a
+      // later updateTrack() rebuilds from scratch instead of resuming the
+      // stale track.
+      await TrackPlayer.stop();
+      await TrackPlayer.reset();
+    } catch {
+      // Player already stopped: nothing to remove.
+    }
+  }
+
   async setPosition(positionSeconds: number): Promise<void> {
     if (!this.ready) return;
     const position = Math.max(0, positionSeconds);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { coverArtUrl } from '../api/moode';
 import type { PlaybackState } from '../api/schemas';
@@ -9,6 +9,14 @@ import { NoopBridge } from './NoopBridge';
 import { computePositionSeconds } from './position';
 import { TrackPlayerBridge } from './TrackPlayerBridge';
 import type { MediaBridge, MediaCommandHandler, NowPlayingMeta } from './types';
+
+/**
+ * How long moOde may sit in `pause` before the media notification is torn
+ * down. A paused media session keeps the foreground service (and its
+ * non-dismissable notification) alive, so after this idle period we stop the
+ * bridge entirely and only re-attach when the user opens the app again.
+ */
+const PAUSE_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
  * Owns the platform media bridge: starts it, forwards notification button
@@ -21,6 +29,9 @@ export function MediaBridgeProvider({ children }: { children: ReactNode }) {
   );
 
   const [ready, setReady] = useState(false);
+  // True after a long pause tore the notification down; cleared when the app
+  // returns to the foreground, which re-attaches the bridge.
+  const [detached, setDetached] = useState(false);
   const client = useMoodeClient();
   const nowPlaying = useNowPlaying();
   const transport = useTransport();
@@ -100,16 +111,46 @@ export function MediaBridgeProvider({ children }: { children: ReactNode }) {
     [songId, song?.file, song?.title, song?.artist, song?.album, coverUrl, status?.duration, song?.duration, client?.baseUrl],
   );
 
+  // Pause-idle teardown: after PAUSE_IDLE_TIMEOUT_MS of continuous pause,
+  // stop the bridge so the notification and foreground service go away. The
+  // timer restarts whenever the state leaves 'pause' or the app is reopened.
   useEffect(() => {
-    if (!ready) return;
-    bridge.updateTrack(meta).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, bridge, meta.id, meta.title, meta.artist, meta.album, meta.artworkUrl, meta.duration]);
+    if (detached) return;
+    if (state !== 'pause') return;
+    const timer = setTimeout(() => {
+      bridge.stop().catch(() => {});
+      setDetached(true);
+    }, PAUSE_IDLE_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [bridge, state, detached]);
+
+  // Re-attach only when the user opens the app again.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') setDetached(false);
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
-    if (!ready) return;
-    bridge.setPlaying(state === 'play').catch(() => {});
-  }, [ready, bridge, state]);
+    // While moOde is stopped or the bridge is detached there is nothing to
+    // show: skip updateTrack so a stop() isn't immediately undone by
+    // re-adding the placeholder track.
+    if (!ready || detached || state === 'stop') return;
+    bridge.updateTrack(meta).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, detached, bridge, state, meta.id, meta.title, meta.artist, meta.album, meta.artworkUrl, meta.duration]);
+
+  useEffect(() => {
+    if (!ready || detached) return;
+    if (state === 'stop') {
+      // pause() alone leaves a non-dismissable notification behind; only a
+      // full stop removes it.
+      bridge.stop().catch(() => {});
+    } else {
+      bridge.setPlaying(state === 'play').catch(() => {});
+    }
+  }, [ready, detached, bridge, state]);
 
   // Feed moOde's elapsed position into the media session so the notification's
   // seek knob tracks the song. While playing, Android advances the knob at 1x
@@ -122,7 +163,7 @@ export function MediaBridgeProvider({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || detached) return;
     const push = () => {
       const { status: st, state: playbackState, song: currentSong, statusUpdatedAt } = latest.current;
       const position = computePositionSeconds({
@@ -147,7 +188,7 @@ export function MediaBridgeProvider({ children }: { children: ReactNode }) {
     push();
     const timer = setInterval(push, 500);
     return () => clearInterval(timer);
-  }, [ready, bridge]);
+  }, [ready, detached, bridge]);
 
   return <>{children}</>;
 }
