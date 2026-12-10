@@ -55,6 +55,24 @@ npx expo lint         # lint
 npx jest              # unit tests (recorded read-only fixtures, no live moOde needed)
 ```
 
+### Testing against the moode-docker test container
+
+Instead of a real Pi, run the disposable moOde container from
+[`../moode-docker`](../moode-docker) (`pwsh ../moode-docker/scripts/wslc.ps1 up`, then
+`http://localhost:8080` on the host, `http://10.0.2.2:8080` in the Android emulator):
+
+```bash
+# 1. integration (read-only, env-gated; part of npx jest when MOODE_BASE_URL is set)
+MOODE_BASE_URL=http://localhost:8080 npx jest integration.live
+
+# 2. e2e playback flow (separate config, excluded from npm test — sends mutating
+#    commands, so ONLY ever point it at the disposable container)
+MOODE_BASE_URL=http://localhost:8080 npx jest -c jest.e2e.config.js
+
+# 3. UI test scenario: emulator + debug APK, drives Settings/Now Playing via adb
+pwsh e2e/ui/run-ui-test.ps1            # builds android/app/.../app-debug.apk if missing
+```
+
 ### Android emulator
 
 The emulator reaches your host machine via `10.0.2.2`. If the debug build doesn't connect:
