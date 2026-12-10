@@ -43,7 +43,8 @@
       "./plugins/withTrackPlayerService.js",
       "./plugins/withCleartextTraffic.js",
       "./plugins/withGradleWrapper.js",
-      "expo-font"
+      "expo-font",
+      "expo-status-bar"
     ],
     "extra": {
       "router": {
