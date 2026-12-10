@@ -162,6 +162,7 @@ export default function SettingsScreen() {
         keyboardType="url"
         placeholder="http://192.168.1.50"
         placeholderTextColor={colors.textMuted}
+        accessibilityLabel="Moode address input"
       />
       <View style={styles.row}>
         {Platform.OS === 'android' ? (
@@ -177,6 +178,7 @@ export default function SettingsScreen() {
           style={[styles.button, styles.primaryButton]}
           onPress={() => void save()}
           disabled={saving}
+          accessibilityLabel="Save moode address"
         >
           <Text style={styles.primaryButtonText}>{saving ? 'Saving…' : 'Save'}</Text>
         </Pressable>

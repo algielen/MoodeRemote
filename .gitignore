@@ -50,3 +50,4 @@ modules/*/ios/Pods/
 
 # IDE
 .idea/
+e2e/ui/.tmp/

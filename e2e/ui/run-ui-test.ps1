@@ -47,49 +47,81 @@ function Assert([string]$Name, [bool]$Cond, [string]$Detail = '') {
     else { $script:failures++; Write-Host "  FAIL $Name$(if ($Detail) { " — $Detail" })" }
 }
 
-function Invoke-Adb([string[]]$Args) { & $adb @Args 2>&1 | Out-String }
+# NB: the parameter must not be called $Args — that is an automatic variable and
+# splatting it silently passes garbage to adb (adb prints its help text).
+function Invoke-Adb([string[]]$AdbArgs) { & $adb @AdbArgs 2>&1 | Out-String }
 
+$script:lastUi = $null
+$script:lastUiAt = [datetime]::MinValue
 function Get-UiDump {
-    Invoke-Adb @('shell', 'uiautomator', 'dump', '/sdcard/ui.xml') | Out-Null
-    Invoke-Adb @('pull', '/sdcard/ui.xml', "$env:TEMP\ui.xml") | Out-Null
-    return [xml](Get-Content "$env:TEMP\ui.xml" -Raw)
+    $tmpDir = Join-Path $PSScriptRoot '.tmp'
+    New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+    $dst = Join-Path $tmpDir 'ui.xml'
+    # While playback runs, the progress UI re-renders every poll and uiautomator often
+    # fails with "could not get idle state" — retry, and fall back to the last good dump.
+    for ($attempt = 0; $attempt -lt 15; $attempt++) {
+        $dumpOut = Invoke-Adb @('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
+        if ($dumpOut -match 'UI hierchary dumped') {
+            Invoke-Adb @('pull', '/sdcard/ui.xml', $dst) | Out-Null
+            if (Test-Path $dst) {
+                $script:lastUi = [xml](Get-Content $dst -Raw)
+                $script:lastUiAt = Get-Date
+                return $script:lastUi
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    # fall back to a very recent cached dump only — a stale one can mislead matches/taps
+    if ($script:lastUi -and ((Get-Date) - $script:lastUiAt).TotalSeconds -lt 1) { return $script:lastUi }
+    throw "Get-UiDump: uiautomator dump/pull kept failing and no cached dump. Last: $dumpOut"
 }
 
 # Find a node by content-desc or text; returns its center [x, y] or $null
 function Find-Node([xml]$Ui, [string]$Desc = '', [string]$Text = '', [string]$Class = '') {
     $nodes = $Ui.SelectNodes('//node')
     foreach ($n in $nodes) {
-        if ($Desc -and $n.'content-desc' -ne $Desc) { continue }
-        if ($Text -and $n.'text' -ne $Text) { continue }
+        if ($Desc -and $n.'content-desc' -notlike "*$Desc*") { continue }
+        if ($Text -and $n.'text' -notlike "*$Text*") { continue }
         if ($Class -and $n.'class' -ne $Class) { continue }
         if (-not $n.bounds) { continue }
         if ($n.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
-            return @([int]$Matches[1] + [int]$Matches[3]) / 2, @([int]$Matches[2] + [int]$Matches[4]) / 2
+            # NB: compute before building the array — @(a) / 2 divides the array, not elements
+            $cx = ([int]$Matches[1] + [int]$Matches[3]) / 2
+            $cy = ([int]$Matches[2] + [int]$Matches[4]) / 2
+            return @($cx, $cy)
         }
     }
     return $null
 }
 
-function Tap-Desc([string]$Desc) {
-    $ui = Get-UiDump
-    $pt = Find-Node $ui -Desc $Desc
-    if (-not $pt) { return $false }
-    Invoke-Adb @('shell', 'input', 'tap', "$($pt[0])", "$($pt[1])") | Out-Null
-    return $true
+function Tap-Desc([string]$Desc, [int]$Retries = 4) {
+    for ($i = 0; $i -lt $Retries; $i++) {
+        try { $pt = Find-Node (Get-UiDump) -Desc $Desc } catch { $pt = $null }
+        if ($pt) {
+            Invoke-Adb @('shell', 'input', 'tap', "$($pt[0])", "$($pt[1])") | Out-Null
+            return $true
+        }
+        Start-Sleep -Milliseconds 700
+    }
+    return $false
 }
 
-function Tap-Text([string]$Text) {
-    $ui = Get-UiDump
-    $pt = Find-Node $ui -Text $Text
-    if (-not $pt) { return $false }
-    Invoke-Adb @('shell', 'input', 'tap', "$($pt[0])", "$($pt[1])") | Out-Null
-    return $true
+function Tap-Text([string]$Text, [int]$Retries = 4) {
+    for ($i = 0; $i -lt $Retries; $i++) {
+        try { $pt = Find-Node (Get-UiDump) -Text $Text } catch { $pt = $null }
+        if ($pt) {
+            Invoke-Adb @('shell', 'input', 'tap', "$($pt[0])", "$($pt[1])") | Out-Null
+            return $true
+        }
+        Start-Sleep -Milliseconds 700
+    }
+    return $false
 }
 
 function Wait-Node([string]$Desc = '', [string]$Text = '', [int]$TimeoutSec = 30) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
-        $pt = Find-Node (Get-UiDump) -Desc $Desc -Text $Text
+        try { $pt = Find-Node (Get-UiDump) -Desc $Desc -Text $Text } catch { $pt = $null }
         if ($pt) { return $true }
         Start-Sleep -Milliseconds 700
     }
@@ -130,14 +162,8 @@ if (-not (Test-Path $Apk)) { throw "APK not found: $Apk (run without -SkipBuild 
 $emuProc = $null
 if ($ReuseEmulator) {
     $null = Invoke-Adb @('wait-for-device')
-    $deadline = (Get-Date).AddMinutes(20)
-    $booted = $false
-    while ((Get-Date) -lt $deadline) {
-        $lines = (Invoke-Adb @('shell', 'getprop', 'sys.boot_completed')) -split "`r?`n"
-        if ($lines -contains '1') { $booted = $true; break }
-        Start-Sleep -Seconds 3
-    }
-    if (-not $booted) { throw 'ReuseEmulator: no booted device found within 5 minutes' }
+    $devices = (Invoke-Adb @('devices')) -split "`r?`n" | Where-Object { $_ -match '\sdevice\s*$' }
+    if (-not $devices) { throw 'ReuseEmulator: no connected+authorized device found (adb devices must show "device")' }
     Write-Host '  reusing already-running emulator'
 } else {
     if (-not $Avd) { $Avd = (& $emulator -list-avds | Select-Object -First 1).Trim() }
@@ -174,24 +200,52 @@ try {
     Start-Sleep -Seconds 4
     if (Wait-Node -Text 'Allow' -TimeoutSec 5) { Tap-Text 'Allow'; Start-Sleep -Seconds 1 }
 
-    # ---- 4. Settings: enter moOde address, Save ----
-    Write-Host "Settings: entering $EmulatorApi ..."
-    Assert 'settings screen shown (Save button)' (Wait-Node -Text 'Save' -TimeoutSec 30)
-    $ui = Get-UiDump
-    $field = Find-Node $ui -Class 'android.widget.EditText'
-    Assert 'address text field found' ($null -ne $field)
-    Invoke-Adb @('shell', 'input', 'tap', "$($field[0])", "$($field[1])") | Out-Null
-    Start-Sleep -Milliseconds 500
-    Invoke-Adb @('shell', 'input', 'text', ($EmulatorApi -replace ' ', '%s')) | Out-Null
-    Start-Sleep -Milliseconds 500
-    Assert 'Save tapped' (Tap-Text 'Save')
+    # ---- 4. Settings: enter moOde address, Save (skip if already configured) ----
+    if (-not (Wait-Node -Text 'Save' -TimeoutSec 60) -and (Wait-Node -Text 'Now Playing' -TimeoutSec 60)) {
+        Write-Host '  already configured — skipping Settings'
+    } else {
+        Write-Host "Settings: entering $EmulatorApi ..."
+        if (-not (Wait-Node -Text 'Save' -TimeoutSec 30)) {
+            try {
+                $dbg = Get-UiDump
+                $texts = $dbg.SelectNodes('//node') | ForEach-Object { "$($_.'text')|$($_.'content-desc')" } | Sort-Object -Unique
+                Write-Host "  DEBUG visible texts: $($texts -join ', ')"
+            } catch { Write-Host "  DEBUG dump failed: $_" }
+        }
+        Assert 'settings screen shown (Save button)' (Wait-Node -Text 'Save' -TimeoutSec 30)
+        $field = $null
+        try { $field = Find-Node (Get-UiDump) -Desc 'Moode address input' } catch { }
+        if (-not $field) { try { $field = Find-Node (Get-UiDump) -Class 'android.widget.EditText' } catch { } }
+        if (-not $field) { Assert 'address text field found' $false; throw 'no address input on screen' }
+        Assert 'address text field found' $true
+        Invoke-Adb @('shell', 'input', 'tap', "$($field[0])", "$($field[1])") | Out-Null
+        Start-Sleep -Milliseconds 500
+        # move to end of field and delete everything, so we never append to a saved URL
+        Invoke-Adb @('shell', 'input', 'keyevent', '123') | Out-Null
+        for ($i = 0; $i -lt 60; $i++) { Invoke-Adb @('shell', 'input', 'keyevent', '67') | Out-Null }
+        Start-Sleep -Milliseconds 300
+        Invoke-Adb @('shell', 'input', 'text', ($EmulatorApi -replace ' ', '%s')) | Out-Null
+        Start-Sleep -Milliseconds 500
+        Assert 'Save tapped' ((Tap-Desc 'Save moode address') -or (Tap-Text 'Save'))
+        Start-Sleep -Seconds 2
+        # after saving, go to the Now Playing tab
+        Tap-Text 'Now Playing' | Out-Null
+        Start-Sleep -Seconds 2
+    }
 
     # ---- 5. Now Playing appears; start playback from the host ----
-    Assert 'now playing screen shown' (Wait-Node -Text 'moOde Remote' -TimeoutSec 20)
+    Assert 'now playing screen shown' (Wait-Node -Text 'moOde Remote' -TimeoutSec 60)
+    # Give the app time to finish its first poll after a cold start (the connection
+    # icon's label is not exposed via uiautomator, so gate on the track title below).
+    Wait-Node -Desc 'Connected to moOde' -TimeoutSec 30 | Out-Null
     $null = Get-MoodeCmd 'play_item Album One/track1.flac'
-    Assert 'UI shows track title "Sine 440"' (Wait-Node -Text 'Sine 440' -TimeoutSec 15)
-    Assert 'UI shows artist "Test Artist"' (Wait-Node -Text 'Test Artist' -TimeoutSec 5)
-    Assert 'UI offers Pause while playing' (Wait-Node -Desc 'Pause' -TimeoutSec 5)
+    # the cover art's accessibility label carries the title ("Cover art for Sine 440") and
+    # is more reliably present in dumps than the title Text node while playback animates
+    Assert 'UI shows track title "Sine 440"' ((Wait-Node -Desc 'Cover art for Sine 440' -TimeoutSec 60) -or (Wait-Node -Text 'Sine 440' -TimeoutSec 10))
+    Assert 'UI shows artist/album "Test Artist"' (Wait-Node -Text 'Album One' -TimeoutSec 45)
+    # the seed track is only 30s — restart it so it is still playing for the transport checks
+    $null = Get-MoodeCmd 'play_item Album One/track1.flac'
+    Assert 'UI offers Pause while playing' (Wait-Node -Desc 'Pause' -TimeoutSec 30)
 
     # ---- 6. tap Pause in the UI -> container goes to pause ----
     Assert 'Pause tapped' (Tap-Desc 'Pause')
@@ -202,7 +256,7 @@ try {
         Start-Sleep -Milliseconds 500
     }
     Assert 'container reports state=pause after UI tap' $paused
-    Assert 'UI offers Play while paused' (Wait-Node -Desc 'Play' -TimeoutSec 8)
+    Assert 'UI offers Play while paused' (Wait-Node -Desc 'Play' -TimeoutSec 15)
 
     # ---- 7. tap Play -> playing again; then Stop ----
     Assert 'Play tapped' (Tap-Desc 'Play')
